@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent Congés &amp; Absences : vérificateur de demandes</title>
+<style>
+  :root {
+    --fond: #f5f7f6; --carte: #ffffff; --texte: #1d2b2a; --doux: #5a6b69;
+    --trait: #d3dcda; --accent: #0f5c57; --accent-texte: #ffffff;
+    --ok-fond: #dff1e4; --ok-texte: #14532d;
+    --mgr-fond: #fdeccb; --mgr-texte: #7a4a05;
+    --rh-fond: #e3e3f7; --rh-texte: #2c2a7a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --fond: #121a19; --carte: #1b2625; --texte: #e6efed; --doux: #9fb2af;
+      --trait: #34443f; --accent: #5cc4bb; --accent-texte: #0c1a19;
+      --ok-fond: #1d3d28; --ok-texte: #b6e7c4;
+      --mgr-fond: #46330f; --mgr-texte: #f5d9a0;
+      --rh-fond: #2a2a52; --rh-texte: #cfcff7;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--fond); color: var(--texte);
+         font: 16px/1.55 Georgia, "Times New Roman", serif; }
+  main { max-width: 960px; margin: 0 auto; padding: 2rem 1.25rem 3rem; }
+  h1 { font-size: 2rem; margin: 0 0 .4rem; letter-spacing: -.01em; }
+  .intro { color: var(--doux); margin: 0 0 1.5rem; max-width: 65ch; }
+  label { display: block; font: 600 .95rem system-ui, sans-serif; margin-bottom: .4rem; }
+  .aide { font: .85rem system-ui, sans-serif; color: var(--doux); margin: 0 0 .5rem; }
+  textarea { width: 100%; min-height: 12rem; padding: .8rem; border: 1px solid var(--trait);
+             border-radius: 6px; background: var(--carte); color: var(--texte);
+             font: .85rem/1.5 ui-monospace, Consolas, monospace; resize: vertical; }
+  button { margin-top: .8rem; padding: .65rem 1.3rem; border: 0; border-radius: 6px;
+           background: var(--accent); color: var(--accent-texte); cursor: pointer;
+           font: 600 1rem system-ui, sans-serif; }
+  button:hover { filter: brightness(1.1); }
+  textarea:focus-visible, button:focus-visible, a:focus-visible {
+    outline: 3px solid var(--accent); outline-offset: 2px; }
+  #message { font: .95rem system-ui, sans-serif; margin: 1.2rem 0 .6rem; min-height: 1.4rem; }
+  #message.erreur { color: #b42318; }
+  .tableau { overflow-x: auto; border: 1px solid var(--trait); border-radius: 6px; background: var(--carte); }
+  table { border-collapse: collapse; width: 100%; font: .9rem system-ui, sans-serif; }
+  th, td { text-align: left; padding: .6rem .75rem; border-bottom: 1px solid var(--trait); vertical-align: top; }
+  th { background: var(--fond); white-space: nowrap; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-block; padding: .15rem .55rem; border-radius: 999px; font-weight: 600; white-space: nowrap; }
+  .accepte { background: var(--ok-fond); color: var(--ok-texte); }
+  .manager { background: var(--mgr-fond); color: var(--mgr-texte); }
+  .rh { background: var(--rh-fond); color: var(--rh-texte); }
+  footer { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px solid var(--trait);
+           font: .9rem system-ui, sans-serif; color: var(--doux); }
+  footer a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Agent Congés &amp; Absences</h1>
+  <p class="intro">Cet outil vérifie chaque demande de congé : solde suffisant, délai de prévenance de 7 jours et pas plus de 2 absents en même temps dans le service. Il accepte seul les demandes conformes et indique qui doit valider les autres.</p>
+
+  <label for="donnees">Demandes à vérifier (format CSV)</label>
+  <p class="aide">Colonnes : nom, service, type (CP, RTT ou Sans solde), date_demande, date_debut, date_fin, solde (en jours). Dates au format AAAA-MM-JJ.</p>
+  <textarea id="donnees" spellcheck="false">nom,service,type,date_demande,date_debut,date_fin,solde
+Claire Martin,Comptabilité,CP,2026-12-01,2026-12-21,2026-12-31,12
+Paul Durand,Commercial,CP,2026-12-03,2027-01-04,2027-01-08,3
+Sofia Benali,Commercial,RTT,2026-12-05,2027-01-04,2027-01-05,4
+Marc Lefèvre,Commercial,CP,2026-12-07,2027-01-05,2027-01-06,10
+Inès Moreau,RH,CP,2026-12-09,2026-12-14,2026-12-16,8
+Hugo Petit,Production,Sans solde,2026-11-25,2027-02-01,2027-02-12,0
+Léa Roux,Production,CP,2026-11-30,2027-02-15,2027-02-19,15
+Karim Haddad,Comptabilité,RTT,2026-12-02,2027-01-11,2027-01-11,2</textarea>
+  <button id="verifier" type="button">Vérifier les demandes</button>
+
+  <p id="message" role="status" aria-live="polite"></p>
+  <div class="tableau" id="zone" hidden>
+    <table>
+      <thead>
+        <tr><th>Nom</th><th>Service</th><th>Type</th><th>Période</th><th>Jours</th><th>Décision</th><th>Motif</th></tr>
+      </thead>
+      <tbody id="corps"></tbody>
+    </table>
+  </div>
+
+  <footer>
+    <a href="README.md">Voir la fiche de poste de l’agent (README)</a>
+  </footer>
+</main>
+
+<script>
+  var DELAI_MIN = 7;        // jours de prévenance
+  var ABSENTS_MAX = 2;      // absents simultanés par service
+  var SANS_SOLDE_MAX = 5;   // jours, au-delà : validation RH
+
+  function lireDate(texte) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec((texte || "").trim());
+    if (!m) return null;
+    var d = new Date(+m[1], +m[2] - 1, +m[3]);
+    return isNaN(d.getTime()) ? null : d;
+  }
+
+  function joursOuvres(debut, fin) {
+    var n = 0, d = new Date(debut);
+    while (d <= fin) {
+      var j = d.getDay();
+      if (j !== 0 && j !== 6) n++;
+      d.setDate(d.getDate() + 1);
+    }
+    return n;
+  }
+
+  function echapper(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+  }
+
+  function formater(d) {
+    return d.toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit", year: "numeric" });
+  }
+
+  function lireCsv(texte) {
+    var lignes = texte.split(/\r?\n/).filter(function (l) { return l.trim() !== ""; });
+    if (lignes.length && /^nom\s*[,;]/i.test(lignes[0])) lignes.shift();
+    var demandes = [], erreurs = [];
+    lignes.forEach(function (l, i) {
+      var c = l.split(l.indexOf(";") > -1 ? ";" : ",").map(function (x) { return x.trim(); });
+      var dd = lireDate(c[3]), db = lireDate(c[4]), df = lireDate(c[5]);
+      var solde = parseFloat((c[6] || "").replace(",", "."));
+      if (c.length < 7 || !dd || !db || !df || df < db || isNaN(solde)) {
+        erreurs.push("ligne " + (i + 1));
+        return;
+      }
+      demandes.push({ nom: c[0], service: c[1], type: c[2], demande: dd, debut: db, fin: df, solde: solde });
+    });
+    return { demandes: demandes, erreurs: erreurs };
+  }
+
+  function analyser(d, toutes) {
+    var motifs = [], rh = false;
+    d.jours = joursOuvres(d.debut, d.fin);
+    var sansSolde = /sans/i.test(d.type);
+
+    if (sansSolde) {
+      if (d.jours > SANS_SOLDE_MAX) { rh = true; motifs.push("Congé sans solde de plus de " + SANS_SOLDE_MAX + " jours"); }
+    } else if (d.jours > d.solde) {
+      motifs.push("Solde insuffisant (" + d.jours + " jours demandés, " + d.solde + " disponibles)");
+    }
+
+    var delai = Math.round((d.debut - d.demande) / 86400000);
+    if (delai < DELAI_MIN) motifs.push("Délai de prévenance trop court (" + delai + " jours)");
+
+    var chevauchements = toutes.filter(function (o) {
+      return o !== d && o.service.toLowerCase() === d.service.toLowerCase() &&
+             o.debut <= d.fin && o.fin >= d.debut;
+    }).length;
+    if (chevauchements >= ABSENTS_MAX) {
+      motifs.push(chevauchements + " autres absents sur la période dans le service");
+    }
+
+    if (rh) return { classe: "rh", decision: "À valider par la RH", motif: motifs.join(" ; ") };
+    if (motifs.length) return { classe: "manager", decision: "À valider par le manager", motif: motifs.join(" ; ") };
+    return { classe: "accepte", decision: "Accepté", motif: "Conforme aux règles" };
+  }
+
+  function verifier() {
+    var message = document.getElementById("message");
+    var zone = document.getElementById("zone");
+    var corps = document.getElementById("corps");
+    var lu = lireCsv(document.getElementById("donnees").value);
+
+    message.className = "";
+    if (!lu.demandes.length) {
+      zone.hidden = true;
+      message.className = "erreur";
+      message.textContent = "Aucune demande lisible. Vérifiez les 7 colonnes et le format des dates (AAAA-MM-JJ).";
+      return;
+    }
+
+    var html = "", nb = { accepte: 0, manager: 0, rh: 0 };
+    lu.demandes.forEach(function (d) {
+      var r = analyser(d, lu.demandes);
+      nb[r.classe]++;
+      html += "<tr><td>" + echapper(d.nom) + "</td><td>" + echapper(d.service) + "</td><td>" +
+        echapper(d.type) + "</td><td>" + formater(d.debut) + " au " + formater(d.fin) + "</td><td>" +
+        d.jours + "</td><td><span class=\"badge " + r.classe + "\">" + r.decision + "</span></td><td>" +
+        echapper(r.motif) + "</td></tr>";
+    });
+    corps.innerHTML = html;
+    zone.hidden = false;
+
+    var texte = lu.demandes.length + " demandes analysées : " + nb.accepte + " acceptées, " +
+      nb.manager + " à valider par le manager, " + nb.rh + " à valider par la RH.";
+    if (lu.erreurs.length) {
+      message.className = "erreur";
+      texte += " Lignes ignorées (format incorrect) : " + lu.erreurs.join(", ") + ".";
+    }
+    message.textContent = texte;
+  }
+
+  document.getElementById("verifier").addEventListener("click", verifier);
+</script>
+</body>
+</html>
